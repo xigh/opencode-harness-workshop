@@ -1,0 +1,1 @@
+Lis corrections.md, PROTOCOLE.md, serveur.py et client.py, puis corrige les défauts de corrections.md un par un, par de petites modifications. Ajoute pour chacun un essai dans essai_serveur.py ou essai_client.py, puis relance les deux fichiers d'essais. N'affaiblis aucun essai. Ne modifie ni PROTOCOLE.md, ni les consignes, ni corrections.md.

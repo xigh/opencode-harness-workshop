@@ -1,0 +1,1 @@
+serveur.py est écrit, mais essai_serveur.py n'a pas pu être écrit : ta réponse a été coupée. Relis consigne-serveur.md, écris essai_serveur.py en un seul fichier court, lance-le, corrige serveur.py jusqu'à ce que tout passe.

@@ -1,0 +1,3 @@
+Tu écris la validation d'un serveur MCP que tu ne vois pas. Lis seulement PROTOCOLE.md et consigne-mon-serveur.md.
+
+Écris valider_mon_serveur.py, en Python 3, bibliothèque standard seulement. Il reçoit en argument le dossier du serveur, démarre serveur.py et une application simulée qu'il écrit lui-même, sur des ports libres de 127.0.0.1, avec un jeton d'essai. Il vérifie chaque phrase des deux documents, cas hostiles compris, affiche « ok » ou « ÉCHEC » par règle avec ce qu'il a reçu, arrête tout et sort avec le code 1 s'il y a un échec. Vérifie au moins qu'il se lance et qu'il échoue proprement sur un dossier vide.
