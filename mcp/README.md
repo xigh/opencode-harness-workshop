@@ -2,18 +2,18 @@
 
 Des prompts et une méthode, pas de code : c'est OpenCode qui l'écrit. Linux, macOS ou Windows. Il faut OpenCode 2, Python 3.11 ou plus récent, un modèle compatible OpenAI. Aucun paquet à installer.
 
-La série de démonstration (01, 01b, 02, les corrections, 05, 06) a servi le 30 novembre 2026 avec OpenCode 2.3.2 et Qwen3.8 27B, sur macOS. Les prompts 03, 04 et 11 à 14 ont été ajoutés ensuite et n'ont pas encore été joués ; Linux et Windows non plus.
+La série de démonstration (01, 01b, 02, les corrections, 05, 06) a servi le 30 novembre 2026 avec OpenCode 2.3.2 et Qwen3.8 27B, sur macOS. Les prompts 03, 04 et 11 à 14 ont été ajoutés ensuite et n'ont pas encore été joués ; Linux et Windows non plus. Le 1er décembre, 01 et 02 ont été rejoués sur macOS avec Qwen3.8 27B chez Scaleway : 78 contrôles réussis sur 86, avant relecture et corrections.
 
 ## 1. Préparer
 
 ```bash
 git clone https://github.com/xigh/opencode-harness-workshop
 cd opencode-harness-workshop
-cp -R mcp/depart ~/mon-mcp && cd ~/mon-mcp
+cp -R mcp/depart ~/mon-mcp && cd ~/mon-mcp       # tout le dossier, avec base/ et opencode.json
 export MODELE_URL=https://api.scaleway.ai/v1     # ou http://127.0.0.1:8080/v1
 export OPENCODE_CLE=…                            # la clé du modèle
 cp opencode-scaleway.json opencode.json          # pour Scaleway ; llama-server : garder opencode.json
-opencode
+opencode --standalone
 ```
 
 Windows (PowerShell) :
@@ -24,7 +24,7 @@ Copy-Item -Recurse opencode-harness-workshop\mcp\depart $HOME\mon-mcp; cd $HOME\
 $env:MODELE_URL = "https://api.scaleway.ai/v1"
 $env:OPENCODE_CLE = "…"
 Copy-Item -Force opencode-scaleway.json opencode.json
-opencode
+opencode --standalone
 ```
 
 Autre modèle ou passerelle : changer l'adresse, puis le nom `qwen3.8-27b` dans `opencode.json`. Les deux fichiers coupent le raisonnement, chacun à sa façon (`chat_template_kwargs` pour llama-server, `reasoning_effort: none` pour Scaleway) : actif, il a coupé deux réponses avant la fin du fichier.
@@ -45,30 +45,44 @@ Sans interface : `opencode run "$(cat prompts/01-serveur.md)" < /dev/null` (Linu
 
 Le 30 novembre, avec ses seuls essais, le modèle passait 77 contrôles sur 86 d'une validation écrite à part. `exemple-corrections.md` est la liste des huit défauts trouvés : à lire après votre relecture, pour voir ce qu'elle a manqué, puis à donner à OpenCode à la place de `corrections.md` s'il en reste.
 
-## 3. Essayer à la main
+## 3. Le jeton, puis l'essai à la main
 
-Dans un terminal, depuis `~/mon-mcp` :
+Le serveur et le client lisent `MCP_JETON` dans l'environnement. Pendant les étapes 1 à 4, ne pas le définir : les essais fabriquent le leur et le modèle peut lire les variables d'environnement.
+
+Pour l'essai à la main et le branchement, le ranger dans un fichier **hors du dossier où travaille OpenCode** : dans le dossier, le modèle peut l'ouvrir avec `cat` ou `python3`, quoi que dise `AGENTS.md`.
+
+Linux et macOS :
 
 ```bash
-export MCP_JETON=$(openssl rand -hex 16)
-PORT=8930 BASE=base python3 serveur.py &
-python3 client.py outils
+mkdir -p ~/.config/mcp-demo
+(umask 077; echo "MCP_JETON=$(openssl rand -hex 16)" > ~/.config/mcp-demo/env)     # une seule fois
+
+set -a; . ~/.config/mcp-demo/env; set +a      # dans chaque terminal
+PORT=8930 BASE=base python3 serveur.py        # terminal 1
+python3 client.py outils                      # terminal 2
 python3 client.py appeler lire_document '{"nom":"vpn"}'
 ```
 
-Windows, avec le même `MCP_JETON` dans les deux fenêtres (chaque fenêtre repart de zéro) :
+Windows (PowerShell) :
 
 ```powershell
-$env:MCP_JETON = [guid]::NewGuid().ToString("N"); $env:MCP_JETON     # à recopier dans l'autre fenêtre
+New-Item -ItemType Directory -Force "$HOME\.config\mcp-demo" | Out-Null
+"MCP_JETON=$([guid]::NewGuid().ToString('N'))" | Set-Content "$HOME\.config\mcp-demo\env"     # une seule fois
+
+# dans chaque fenêtre
+$env:MCP_JETON = (Get-Content "$HOME\.config\mcp-demo\env") -replace '^MCP_JETON=', ''
 $env:PORT = "8930"; $env:BASE = "base"
-py -3 serveur.py
-# autre fenêtre : $env:MCP_JETON = "…" ; $env:MCP_URL = "http://127.0.0.1:8930/mcp"
-py -3 client.py outils
+py -3 serveur.py            # fenêtre 1
+py -3 client.py outils      # fenêtre 2
 ```
+
+Si le fichier doit rester dans le dossier : `.env` dans `.gitignore`, `chmod 600` et un `.env.example` sans valeur. C'est acceptable pour un jeton jetable sur 127.0.0.1, pas pour la clé d'une application. En production : un coffre ou le gestionnaire de secrets de l'orchestrateur.
 
 ## 4. Brancher OpenCode sur le serveur
 
-Dans un **autre dossier**, avec `mcp/brancher/opencode.json` (ou `opencode-scaleway.json` renommé en `opencode.json`) et les mêmes variables `MODELE_URL`, `OPENCODE_CLE`, `MCP_JETON`. Tout y est refusé sauf les outils MCP : la réponse ne peut venir que de la base. Copier-coller ensuite le texte de `prompts/05-question.md`, puis celui de `prompts/06-question-sans-reponse.md` : le modèle doit dire qu'il ne sait pas. Le relire, il lui arrive d'ajouter une explication inventée.
+Dans un **autre dossier**, avec `mcp/brancher/opencode.json` (ou `opencode-scaleway.json` renommé en `opencode.json`) et les mêmes variables `MODELE_URL`, `OPENCODE_CLE`, `MCP_JETON`. Le fichier ne contient que `{env:MCP_JETON}`, jamais la valeur : il reste partageable. Lancer **`opencode --standalone`** : OpenCode 2 passe sinon par un service en arrière-plan, qui a pu démarrer avant que la variable existe, d'où un 401 possible (non essayé avec l'interface).
+
+Tout y est refusé sauf les outils MCP : la réponse ne peut venir que de la base. Copier-coller ensuite le texte de `prompts/05-question.md`, puis celui de `prompts/06-question-sans-reponse.md` : le modèle doit dire qu'il ne sait pas. Le relire, il lui arrive d'ajouter une explication inventée.
 
 ## 5. Votre serveur à vous
 
@@ -92,7 +106,7 @@ Repartir d'une copie neuve de `mcp/depart`.
 - **Relire les essais** : un modèle peut affaiblir un essai pour qu'il passe, ou en écrire un faux.
 - **Le texte venu d'un outil est une donnée**, il peut contenir une consigne piégée. L'argument venu du modèle peut être hostile.
 - **Un jeton par maillon** : celui de l'appelant ne part jamais vers l'application derrière.
-- **Isoler la machine, pas le nom des commandes** : `rm` était refusé, le modèle a supprimé un fichier par `python3`. Travailler dans une VM, un conteneur ou un compte à part, sans clé ni document personnel.
+- **Isoler la machine, pas le nom des commandes** : `rm` était refusé, le modèle a supprimé un fichier par `python3`. Le 1er décembre, un autre modèle, lancé sans la configuration de l'atelier, a exécuté `pkill -9 -f "python3"` sur la machine, alors qu'`AGENTS.md` lui disait de rester dans son dossier. Travailler dans une VM, un conteneur ou un compte à part, sans clé ni document personnel.
 
 `PROTOCOLE.md` décrit la version 2025-11-25, transport HTTP, outils seulement. Un hôte plus récent négocie une version ; sinon, mettre à jour ce fichier à partir de https://modelcontextprotocol.io, avant de rejouer les prompts.
 
