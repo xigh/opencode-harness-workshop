@@ -29,6 +29,10 @@ MANIFESTE = RACINE.parent / "corpus" / "manifeste.json"
 EMBED_URL = os.environ.get("EMBED_URL", "http://127.0.0.1:8801/v1")
 EMBED_MODELE = os.environ.get("EMBED_MODELE", "qwen3-embedding-0.6b")
 QDRANT_URL = os.environ.get("QDRANT_URL", "http://127.0.0.1:8803")
+# Clés facultatives, jamais affichées : EMBED_CLE part en « Authorization: Bearer »
+# (passerelle LiteLLM par exemple), QDRANT_CLE en en-tête « api-key ».
+EMBED_CLE = os.environ.get("EMBED_CLE")
+QDRANT_CLE = os.environ.get("QDRANT_CLE")
 COLLECTION = "documents"
 
 TAILLE_MORCEAU = 1500  # longueur cible d'un morceau, en caractères
@@ -36,13 +40,24 @@ RECOUVREMENT = 200     # caractères partagés entre deux morceaux consécutifs
 LOT_EMBEDDINGS = 32    # nombre de textes envoyés au serveur d'embedding à la fois
 
 
-def envoyer(url, corps=None, method="GET"):
-    """Envoie une requête JSON (bibliothèque standard) et renvoie le JSON reçu."""
+def bearer(cle):
+    """En-tête d'authentification d'un serveur compatible OpenAI (LiteLLM…), ou rien sans clé."""
+    return {"Authorization": f"Bearer {cle}"} if cle else None
+
+
+def envoyer(url, corps=None, method="GET", entetes=None):
+    """Envoie une requête JSON (bibliothèque standard) et renvoie le JSON reçu.
+
+    entetes s'ajoute à Content-Type : c'est là que passent les clés. Elles ne
+    s'affichent jamais.
+    """
     donnees = json.dumps(corps, ensure_ascii=False).encode("utf-8") if corps is not None else None
     demande = urllib.request.Request(
         url, data=donnees, method=method,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **(entetes or {})},
     )
+    if QDRANT_CLE and url.startswith(QDRANT_URL):
+        demande.add_header("api-key", QDRANT_CLE)
     with urllib.request.urlopen(demande, timeout=120) as reponse:
         return json.loads(reponse.read().decode("utf-8"))
 
@@ -106,7 +121,7 @@ def embedder(textes, detail=False):
             abrgee["input"] = [lot[0][:80] + "…", f"… {len(lot) - 1} autres textes dans ce lot"]
             print("REQUÊTE ENVOYÉE AU SERVEUR D'EMBEDDING (liste des textes abrégée)")
             print(json.dumps(abrgee, ensure_ascii=False, indent=2))
-        recu = envoyer(EMBED_URL + "/embeddings", requete, method="POST")
+        recu = envoyer(EMBED_URL + "/embeddings", requete, method="POST", entetes=bearer(EMBED_CLE))
         for donnee in recu["data"]:
             vecteurs.append(donnee["embedding"])
         if detail and i == 0:
