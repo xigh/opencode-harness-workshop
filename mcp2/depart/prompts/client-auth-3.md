@@ -1,0 +1,7 @@
+Lis client_auth.py. Ajoute la connexion d'une personne, quand MCP_CLIENT_SECRET est absent. MCP_CLIENT_ID vaut alors client-mcp par défaut.
+
+- Serveur de retour sur 127.0.0.1, port PORT_RETOUR (défaut 8941), démarré AVANT d'ouvrir le navigateur. redirect_uri = http://127.0.0.1:PORT_RETOUR/callback.
+- state et code_verifier : secrets.token_urlsafe(32), neufs à chaque fois. code_challenge = base64url(SHA-256(code_verifier)) sans « = ».
+- Adresse : authorization_endpoint?response_type=code&client_id=…&redirect_uri=…&code_challenge=…&code_challenge_method=S256&state=…&scope=…&resource=MCP_URL (urlencode). scope = MCP_PORTEES, sinon celui de l'en-tête 401. webbrowser.open(adresse) ; si MCP_NAVIGATEUR vaut « afficher », l'adresse seule sur une ligne de stderr, avec flush, sans ouvrir de navigateur.
+- Retour : autre chemin que /callback : 404 et l'attente continue. state différent, ou iss différent de MCP_EMETTEUR ou absent : 400 et l'attente continue. Bon state avec error : une ligne d'erreur qui la nomme, code 1. Bon state avec code : la page « Vous pouvez fermer cet onglet. », puis POST token_endpoint : grant_type=authorization_code, code, redirect_uri, client_id, code_verifier, resource=MCP_URL.
+- Attente totale de MCP_ATTENTE secondes (défaut 120), puis une ligne d'erreur, code 1. Un visiteur qui se connecte sans rien envoyer ne bloque pas plus de 5 secondes. log_message ne fait rien.

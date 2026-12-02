@@ -1,0 +1,6 @@
+{
+  "client-mcp": { "type": "public", "retours": ["http://127.0.0.1:8941/callback"], "portees": ["docs:lire", "docs:chercher"] },
+  "opencode": { "type": "public", "retours": ["http://127.0.0.1:19876/callback"], "portees": ["docs:lire", "docs:chercher"] },
+  "service": { "type": "confidentiel", "secret_env": "SECRET_SERVICE", "portees": ["docs:lire"], "groupes": ["tous"] },
+  "serveur-mcp": { "type": "introspection", "secret_env": "SECRET_SERVEUR_MCP" }
+}

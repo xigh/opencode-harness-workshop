@@ -18,6 +18,7 @@ Un atelier pas à pas : on demande à OpenCode, branché sur un modèle local, d
 | `proxy/` | le proxy qui enregistre chaque requête et chaque réponse, avec deux outils pour en faire une page lisible | Claude |
 | `services-simules/` | des imitations des API utilisées : supervision, journaux, tickets, messagerie (`serveur.py`) ; Confluence, Microsoft Graph et un site de base de connaissance (`serveur-docs.py`). Toutes les données sont fictives. Pour les postes sans Qdrant ni reranker : `pseudo-qdrant.py` et `pseudo-reranker.py` (voir plus bas) | Claude |
 | `mcp/` | développer un serveur et un client MCP avec OpenCode : les prompts et la méthode, de la démonstration à son propre serveur (Linux, macOS, Windows) | Claude |
+| `mcp2/` | cinq programmes (client, serveur, autorisation, puis client et serveur avec authentification) en vingt-sept prompts, chaque étape notée par un vérificateur déterministe | Claude |
 | `essais/` | deux essais écrits à côté du code d'OpenCode, sans le modifier | Claude |
 | `etape.sh`, `etape-maquette.sh` | lancent une étape : la consigne, OpenCode, la sortie complète, l'instantané et le diff | Claude |
 | `etape-etat.sh` | lance une étape de la série « état », OpenCode réduit à ses propres outils ; garde une copie de `ETAT.md` | Claude |

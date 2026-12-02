@@ -1,0 +1,7 @@
+Lis autorisation.py. Ajoute la connexion d'une personne : POST /authorize et l'échange du code.
+
+- POST /authorize : les paramètres viennent du corps, pas de l'adresse : lire le corps une seule fois, en faire un dictionnaire, le donner à la même fonction que GET. Les champs compte, mot_de_passe et accord ne sont pas reportés dans la page. accord différent de « oui » : 302 avec error=access_denied, state, iss. verifier() faux : la même page, statut 401, texte « Compte ou mot de passe refusé. », le nom saisi n'est pas remis. Bon : 302 vers redirect_uri?code=…&state=…&iss=EMETTEUR.
+- Le code (secrets.token_urlsafe(32), gardé par son SHA-256) vit 60 secondes, sert une fois, retient compte, client_id, redirect_uri, scope, code_challenge, resource.
+- POST /token, grant_type=authorization_code, avec code, redirect_uri, client_id (client « public », sinon 401 invalid_client), code_verifier, resource (différente de RESSOURCE : 400 invalid_target). Code inconnu, périmé, déjà utilisé, autre client, autre redirect_uri, base64url(SHA-256(code_verifier)) sans « = » différent de code_challenge, compte désactivé : 400 invalid_grant. Un essai raté rend le code inutilisable.
+- Réponse 200 : access_token, token_type "Bearer", expires_in 300, refresh_token (il servira à l'étape suivante), scope.
+- /introspect d'un jeton de personne : sub = le compte, client_id, groupes = groupes(compte) lus à l'instant. Si groupes() rend None, {"active":false}. Un refresh_token présenté à /introspect : {"active":false}.

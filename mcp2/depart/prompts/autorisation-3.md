@@ -1,0 +1,8 @@
+Lis autorisation.py et clients.json. Ajoute GET /authorize, qui affiche la page de connexion. Pas encore de POST.
+
+Paramètres : response_type, client_id, redirect_uri, code_challenge, code_challenge_method, state, scope, resource. Le GET les lit dans la requête de l'adresse. Une seule fonction les vérifie, elle reçoit un dictionnaire de paramètres et ne lit elle-même ni l'adresse ni le corps : elle servira aussi au POST. Dans cet ordre :
+1. client_id inconnu ou qui n'est pas de type « public », redirect_uri absente de « retours » (égalité exacte) : page HTML 400, jamais de redirection.
+2. Autre défaut : 302 vers redirect_uri?error=…&state=…&iss=EMETTEUR (urllib.parse.urlencode ; state seulement s'il a été reçu) : response_type différent de code : unsupported_response_type ; code_challenge_method différent de S256, ou code_challenge qui n'a pas 43 caractères : invalid_request ; scope hors des portées du client : invalid_scope ; resource différente de RESSOURCE : invalid_target. scope absent ou vide : toutes les portées du client.
+Un paramètre présent deux fois : 400 {"error":"invalid_request"}.
+
+Page 200 : le nom du client, l'hôte de retour, les portées, un <form method="post" action="/authorize"> avec chaque paramètre reçu en <input type="hidden" name="…" value="…">, un <input type="text" name="compte">, un <input type="password" name="mot_de_passe">, <button name="accord" value="oui">Autoriser</button> et <button name="accord" value="non">Refuser</button>. html.escape(quote=True) sur tout ce qui vient de la requête. En-têtes de toute page HTML : X-Frame-Options: DENY, Content-Security-Policy: default-src 'none'; frame-ancestors 'none', Referrer-Policy: no-referrer, Cache-Control: no-store. Ni script, ni style, ni cookie.

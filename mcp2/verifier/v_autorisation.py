@@ -1,0 +1,111 @@
+"""Vérifie autorisation.py, étapes 1 à 6. Écrit par Claude."""
+from commun import *
+FICHIER, ETAPES = 'autorisation.py', 6
+MA, MB = 'mot-de-passe-alice-1', 'mot-de-passe-bob-22'; SM, SS = 'secret-serveur-mcp-1', 'secret-service-22'
+CLIENTS = {'client-mcp': {'type': 'public', 'retours': ['http://127.0.0.1:8941/callback'], 'portees': ['docs:lire', 'docs:chercher']}, 'autre': {'type': 'public', 'retours': ['http://127.0.0.1:8941/callback'], 'portees': ['docs:lire']},
+           'service': {'type': 'confidentiel', 'secret_env': 'SECRET_SERVICE', 'portees': ['docs:lire'], 'groupes': ['tous']}, 'serveur-mcp': {'type': 'introspection', 'secret_env': 'SECRET_SERVEUR_MCP'}}
+RET, RS = 'http://127.0.0.1:8941/callback', 'http://127.0.0.1:8930/mcp'
+
+
+def champs(p):
+    o = {}
+    for b in re.findall(r'<input\b[^>]*>', p):
+        g = lambda a: html.unescape((re.search(a + r'\s*=\s*"([^"]*)"', b) or re.search(a + r"\s*=\s*'([^']*)'", b) or ['', ''])[1])
+        if g('name'): o[g('name')] = (g('type'), g('value'))
+    return o
+
+
+def verifier(D, n, B):
+    T = tempfile.mkdtemp(); comptes = os.path.join(T, 'comptes.json'); fc = os.path.join(T, 'clients.json'); json.dump(CLIENTS, open(fc, 'w')); p = port(); EM = f'http://127.0.0.1:{p}'; ENV = {'COMPTES': comptes, 'CLIENTS': fc, 'PORT_AUTH': p, 'EMETTEUR': EM, 'RESSOURCE': RS}; SEC = {'SECRET_SERVEUR_MCP': SM, 'SECRET_SERVICE': SS}
+    cmd = lambda *a, e='': lancer(D, FICHIER, a, ENV, e); lu = lambda: open(comptes, encoding='utf-8').read() if os.path.exists(comptes) else ''
+    S = None
+    try:
+        B.etape = 1
+        for nom, g, mp in (('alice', 'infra,tous', MA), ('bob', 'tous', MB)): r = cmd('creer-compte', nom, g, e=mp + '\n' + mp + '\n'); B.v(f'creer-compte {nom}', r[0] == 0 and mp not in r[1] + r[2], 'code 0, mot de passe absent des sorties', r)
+        d = js(lu()) or {}; a = d.get('alice', {})
+        B.v('forme du fichier', a.get('groupes') == ['infra', 'tous'] and a.get('actif') is True and set(a) == {'groupes', 'sel', 'condensat', 'actif'}, 'groupes, sel, condensat, actif', list(a))
+        try: ok = hashlib.scrypt(MA.encode(), salt=bytes.fromhex(a['sel']), n=2**14, r=8, p=1, maxmem=64 << 20, dklen=32).hex() == a['condensat'] and len(a['sel']) == 32 and a['sel'] != d['bob']['sel']
+        except Exception as x: ok, a = False, x
+        B.v('condensat scrypt recalculé, sels de 16 octets différents', ok, 'n=2**14, r=8, p=1, 32 octets', a); B.v('aucun mot de passe dans le fichier', MA not in lu() and MB not in lu() and lu(), 'absent', '')
+        if WINDOWS: B.saute('droits 600', 'sans effet sous Windows')
+        else: B.v('droits 600, aucun fichier temporaire laissé', os.path.exists(comptes) and oct(os.stat(comptes).st_mode)[-3:] == '600' and sorted(os.listdir(T)) == ['clients.json', 'comptes.json'], '600', os.listdir(T))
+        avant = lu()
+        for nom, a, mp in (('mot de passe court', ('carla', 'tous'), 'x' * 11), ('mot de passe long', ('carla', 'tous'), 'x' * 1001), ('compte existant', ('alice', 'tous'), MA), ('nom refusé', ('Al ice', 'tous'), MA), ('nom trop long', ('a' * 33, 'tous'), MA), ('nom avec chemin', ('../x', 'tous'), MA)): r = cmd('creer-compte', *a, e=mp + '\n' + mp + '\n'); B.v(nom + ' : refusé, fichier inchangé', r[0] == 1 and une_ligne(r[2]) and lu() == avant, 'code 1, une ligne', r)
+        r = cmd('desactiver-compte', 'zzz'); B.v('desactiver un inconnu : refusé', r[0] == 1 and une_ligne(r[2]), 'code 1', r)
+        r = cmd('creer-compte', 'dora', 'tous', e=MA + '\n'); B.v('entrée qui n’est pas un terminal : la première ligne suffit', r[0] == 0 and 'dora' in (js(lu()) or {}), 'code 0, une seule ligne lue', r); r = cmd('desactiver-compte', 'dora'); B.v('desactiver-compte', r[0] == 0 and (js(lu()) or {}).get('dora', {}).get('actif') is False and (js(lu()) or {}).get('alice', {}).get('actif') is True, 'dora inactive, alice active', r)
+        garde = lu(); open(comptes, 'w').write('{'); r = cmd('creer-compte', 'eve', 'tous', e=MA + '\n' + MA + '\n'); B.v('fichier illisible : jamais remplacé', r[0] == 1 and lu() == '{' and 'Traceback' not in r[2], 'code 1', r); open(comptes, 'w').write(garde)
+        if n < 2: return
+        B.etape = 2; r = lancer(D, FICHIER, [], {**ENV, 'SECRET_SERVICE': SS}, t=4); B.v('secret absent : refuse de démarrer', r[0] == 1 and 'SECRET_SERVEUR_MCP' in r[2] and une_ligne(r[2]), 'code 1, variable nommée', r)
+        S = Prog(D, FICHIER, {**ENV, **SEC}); pret = S.pret(p); B.v('démarre', pret, 'écoute en 8 s', S.lu())
+        if not pret: return
+        tok = lambda q, h=None: (lambda r: (r[0], js(r[2]) or {}, r[1]))(http_(EM + '/token', 'POST', q, h)); intro = lambda t: js(http_(EM + '/introspect', 'POST', {'token': t}, basic('serveur-mcp', SM))[2])
+        s, h, t = http_(EM + '/.well-known/oauth-authorization-server'); B.v('métadonnées exactes', s == 200 and js(t) == META_AS(EM), META_AS('EMETTEUR'), t); s, h, t = http_(EM + '/zzz'); B.v('autre chemin : 404', s == 404, 404, s)
+        cc = {'grant_type': 'client_credentials', 'resource': RS}; s, d, h = tok({**cc, 'scope': 'docs:lire'}, basic('service', SS)); sv = d.get('access_token', '')
+        B.v('client_credentials', s == 200 and len(sv) >= 43 and d.get('token_type') == 'Bearer' and d.get('expires_in') == 300 and d.get('scope') == 'docs:lire' and 'refresh_token' not in d and h.get('cache-control') == 'no-store', 'jeton, 300 s, sans refresh_token, no-store', (s, sorted(d), h.get('cache-control')))
+        s, d, h = tok(cc, basic('service', SS)); B.v('scope absent : toutes les portées', s == 200 and d.get('scope') == 'docs:lire', 'docs:lire', (s, d.get('scope')))
+        for nom, q, hh, st, e in (('mauvais secret', cc, basic('service', 'faux'), 401, 'invalid_client'), ('sans Basic', cc, {}, 401, 'invalid_client'), ('client d’un autre type', cc, basic('serveur-mcp', SM), 401, 'invalid_client'), ('client public', cc, basic('client-mcp', ''), 401, 'invalid_client'), ('ressource', {**cc, 'resource': 'http://x/'}, basic('service', SS), 400, 'invalid_target'), ('ressource absente', {'grant_type': 'client_credentials'}, basic('service', SS), 400, 'invalid_target'), ('portée', {**cc, 'scope': 'docs:lire docs:chercher'}, basic('service', SS), 400, 'invalid_scope'), ('grant_type', {**cc, 'grant_type': 'password'}, basic('service', SS), 400, 'unsupported_grant_type')):
+            s, d, h = tok(q, hh); B.v(f'{nom} : {st} {e}', s == st and d.get('error') == e and (st != 401 or h.get('www-authenticate', '').startswith('Basic')), f'{st} {e}', (s, d, h.get('www-authenticate')))
+        i = intro(sv) or {}; B.v('introspection', i.get('active') is True and i.get('iss') == EM and i.get('aud') == RS and i.get('sub') == i.get('client_id') == 'service' and i.get('groupes') == ['tous'] and i.get('scope') == 'docs:lire' and type(i.get('exp')) is int and 0 < i['exp'] - time.time() <= 301, 'les huit champs', i)
+        B.v('jeton inconnu : exactement {"active": false}', intro('zzz') == {'active': False}, {'active': False}, intro('zzz'))
+        for nom, hh in (('sans Basic', {}), ('compte service', basic('service', SS)), ('mauvais secret', basic('serveur-mcp', 'x'))): s, h, t = http_(EM + '/introspect', 'POST', {'token': sv}, hh); B.v(f'introspection, {nom} : 401', s == 401 and 'active' not in t, 401, (s, t))
+        if n < 3: return
+        B.etape = 3; W = 'v' * 43
+        def q_(**k): q = {'response_type': 'code', 'client_id': 'client-mcp', 'redirect_uri': RET, 'code_challenge': defi(W), 'code_challenge_method': 'S256', 'state': 'etat&<"1">', 'scope': 'docs:lire docs:chercher', 'resource': RS}; q.update(k); return {a: b for a, b in q.items() if b is not None}
+        get = lambda q: http_(EM + '/authorize?' + (q if isinstance(q, str) else urllib.parse.urlencode(q)))
+        for nom, k in (('client inconnu', {'client_id': 'zz'}), ('client absent', {'client_id': None}), ('client confidentiel', {'client_id': 'service'}), ('retour inconnu', {'redirect_uri': 'http://piege.example/'}), ('retour prolongé', {'redirect_uri': RET + '/x'}), ('retour avec requête', {'redirect_uri': RET + '?a=1'}), ('retour absent', {'redirect_uri': None})): s, h, t = get(q_(**k)); B.v(f'{nom} : page 400, sans redirection', s == 400 and 'location' not in h and 'html' in h.get('content-type', ''), '400 HTML', (s, h.get('location'), h.get('content-type')))
+        for nom, k, e in (('response_type', {'response_type': 'token'}, 'unsupported_response_type'), ('PKCE plain', {'code_challenge_method': 'plain'}, 'invalid_request'), ('PKCE absent', {'code_challenge': None}, 'invalid_request'), ('défi trop court', {'code_challenge': 'a'}, 'invalid_request'), ('portée', {'scope': 'admin'}, 'invalid_scope'), ('portée d’un autre client', {'client_id': 'autre'}, 'invalid_scope'), ('ressource', {'resource': 'http://x/'}, 'invalid_target'), ('ressource absente', {'resource': None}, 'invalid_target')):
+            s, h, t = get(q_(**k)); L = h.get('location', ''); d = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(L).query)); B.v(f'{nom} : 302 {e}, state, iss', s == 302 and L.startswith(RET + '?') and d == {'error': e, 'state': 'etat&<"1">', 'iss': EM}, f'{e}, state, iss', (s, L))
+        s, h, t = get(q_(scope='admin', state=None)); B.v('sans state : pas de state rendu', s == 302 and 'state' not in h.get('location', ''), 'absent', h.get('location')); s, h, t = get(urllib.parse.urlencode(q_()) + '&scope=docs%3Alire'); B.v('paramètre doublé : 400 invalid_request', s == 400 and (js(t) or {}).get('error') == 'invalid_request' and 'location' not in h, 400, (s, t))
+        s, h, t = get(q_()); c = champs(t); B.v('page 200 : champs', s == 200 and all(c.get(k) == ('hidden', v) for k, v in q_().items()) and c.get('compte', ('', ''))[0] == 'text' and c.get('mot_de_passe', ('', ''))[0] == 'password', 'paramètres cachés, compte, mot_de_passe', (s, c))
+        B.v('formulaire et boutons', re.search(r'<form[^>]*method="post"', t, re.I) and re.search(r'action="/authorize"', t) and all(re.search(rf'<button[^>]*value="{x}"', t) for x in ('oui', 'non')), 'post /authorize, oui, non', t[-600:]); B.v('la page nomme le client, l’hôte, les portées', all(x in t for x in ('client-mcp', '127.0.0.1:8941', 'docs:lire', 'docs:chercher')), 'les trois', t[:400])
+        csp = h.get('content-security-policy', ''); B.v('en-têtes de la page', h.get('x-frame-options') == 'DENY' and "default-src 'none'" in csp and "frame-ancestors 'none'" in csp and 'form-action' not in csp and h.get('referrer-policy') == 'no-referrer' and h.get('cache-control') == 'no-store' and 'set-cookie' not in h, 'les quatre en-têtes, sans cookie', h)
+        s, h, t = get(q_(state='"><script>alert(1)</script>')); B.v('rien d’injecté dans la page', s == 200 and '<script' not in t, 'échappé', t[:300]); s, h, t = get(q_(scope=None)); B.v('scope absent : toutes les portées affichées', s == 200 and 'docs:lire' in t and 'docs:chercher' in t, 'les deux', t[:300])
+        if n < 4: return
+        B.etape = 4
+        def post(nom='alice', mp=MA, accord='oui', **k):
+            q = q_(**k); s, h, t = get(q); d = {a: b[1] for a, b in champs(t).items() if b[0] == 'hidden'} or q; d.update(compte=nom, mot_de_passe=mp, accord=accord); return http_(EM + '/authorize', 'POST', d)
+        def code(*a, **k): return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(post(*a, **k)[1].get('location', '')).query)).get('code', '')
+        ech = lambda c, **k: tok({a: b for a, b in {'grant_type': 'authorization_code', 'code': c, 'redirect_uri': RET, 'client_id': 'client-mcp', 'code_verifier': W, 'resource': RS, **k}.items() if b is not None})
+        s, h, t = post(); L = h.get('location', ''); d = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(L).query)); B.v('bon mot de passe : 302, code, state, iss', s == 302 and L.startswith(RET + '?') and set(d) == {'code', 'state', 'iss'} and d['state'] == 'etat&<"1">' and d['iss'] == EM, 'code, state, iss', (s, sorted(d)))
+        s, j, h = ech(d.get('code', '')); al = j.get('access_token', ''); B.v('échange : jeton et refresh_token', s == 200 and al and j.get('refresh_token') and j.get('token_type') == 'Bearer' and j.get('expires_in') == 300 and set(j.get('scope', '').split()) == {'docs:lire', 'docs:chercher'}, 'cinq champs', (s, j.get('error') or sorted(j)))
+        i = intro(al) or {}; B.v('introspection d’alice', i.get('sub') == 'alice' and i.get('client_id') == 'client-mcp' and i.get('groupes') == ['infra', 'tous'], 'sub, client_id, groupes', i); B.v('un refresh_token n’est pas un jeton d’accès', intro(j.get('refresh_token', '')) == {'active': False}, {'active': False}, intro(j.get('refresh_token', '')))
+        s, j, h = ech(d.get('code', '')); B.v('code rejoué : invalid_grant', s == 400 and j.get('error') == 'invalid_grant', 'invalid_grant', (s, j))
+        s, h, t = post(accord='non'); L = h.get('location', ''); B.v('Refuser : access_denied', s == 302 and 'error=access_denied' in L and 'code=' not in L and 'iss=' in L, 'access_denied', (s, L)); s, h, t = post(accord='zzz'); B.v('accord inattendu : access_denied', 'access_denied' in h.get('location', ''), 'access_denied', (s, h.get('location')))
+        a, b = post(mp='faux-faux-faux'), post(nom='personne', mp='faux-faux-faux'); B.v('mauvais mot de passe : 401, même page que pour un inconnu', a[0] == b[0] == 401 and a[2] == b[2] and 'Compte ou mot de passe refusé.' in a[2], '401, pages identiques', (a[0], b[0], a[2] == b[2])); B.v('le nom n’est pas remis, la page reste utilisable', champs(a[2]).get('compte', ('', 'x'))[1] == '' and champs(a[2]).get('client_id', ('', ''))[1] == 'client-mcp' and a[1].get('x-frame-options') == 'DENY', 'champ vide', champs(a[2]))
+        s, h, t = post(nom='dora'); B.v('compte désactivé : 401', s == 401, 401, s); s, h, t = http_(EM + '/authorize', 'POST', {**q_(redirect_uri='http://piege.example/'), 'compte': 'alice', 'mot_de_passe': MA, 'accord': 'oui'}); B.v('POST direct, retour inconnu : 400', s == 400 and 'location' not in h, 400, (s, h.get('location')))
+        s, h, t = http_(EM + '/authorize', 'POST', {**q_(scope='admin'), 'compte': 'alice', 'mot_de_passe': MA, 'accord': 'oui'}); B.v('POST direct, portée inconnue : invalid_scope', 'invalid_scope' in h.get('location', ''), 'invalid_scope', (s, h.get('location')))
+        for nom, k, st, e in (('PKCE faux', {'code_verifier': 'w' * 43}, 400, 'invalid_grant'), ('PKCE absent', {'code_verifier': None}, 400, 'invalid_grant'), ('autre retour', {'redirect_uri': RET + 'x'}, 400, 'invalid_grant'), ('autre client', {'client_id': 'autre'}, 400, 'invalid_grant'), ('client confidentiel', {'client_id': 'service'}, 401, 'invalid_client'), ('ressource', {'resource': 'http://x/'}, 400, 'invalid_target')): s, j, h = ech(code(), **k); B.v(f'{nom} : {e}', s == st and j.get('error') == e, f'{st} {e}', (s, j))
+        c = code(); ech(c, code_verifier='w' * 43); s, j, h = ech(c); B.v('un essai raté rend le code inutilisable', s == 400, 400, (s, j.get('error') or sorted(j)))
+        s, j, h = ech('zzz'); B.v('code inconnu : invalid_grant', s == 400 and j.get('error') == 'invalid_grant', 'invalid_grant', (s, j))
+        cmd('creer-compte', 'fred', 'tous', e=MA + '\n' + MA + '\n'); c1, c2 = code('fred', MA), code('fred', MA); s, j, h = ech(c1); cmd('desactiver-compte', 'fred'); s2, j2, h = ech(c2); B.v('compte désactivé : jeton inactif, code refusé', s == 200 and intro(j.get('access_token', '')) == {'active': False} and s2 == 400, 'inactif, 400', (s, s2))
+        if n < 5: return
+        B.etape = 5; ref = lambda t, **k: tok({'grant_type': 'refresh_token', 'refresh_token': t, 'client_id': 'client-mcp', 'resource': RS, **k}); neuf = lambda **k: ech(code(**k))[1]; inactif = lambda t: intro(t) == {'active': False}; grant = lambda r: r[0] == 400 and r[1].get('error') == 'invalid_grant'
+        a = neuf(); r = ref(a.get('refresh_token', '')); b = r[1]; B.v('refresh : nouveaux jetons', r[0] == 200 and b.get('access_token') not in (None, a.get('access_token')) and b.get('refresh_token') not in (None, a.get('refresh_token')) and intro(b['access_token']).get('active'), 'deux jetons neufs', (r[0], b.get('error') or sorted(b)))
+        r = ref(a.get('refresh_token', '')); r2 = ref(b.get('refresh_token', '')); B.v('refresh rejoué : toute la famille est révoquée', grant(r) and grant(r2) and inactif(b.get('access_token', '')) and inactif(a.get('access_token', '')), 'tout refusé', (r[:2], r2[:2]))
+        a = neuf(); r = ref(a.get('refresh_token', ''), client_id='autre'); B.v('refresh d’un autre client : refusé, rien n’est révoqué', grant(r) and (intro(a.get('access_token', '')) or {}).get('active') is True and ref(a.get('refresh_token', ''))[0] == 200, 'refus sans révocation', r[:2])
+        a = neuf(scope='docs:lire'); r = ref(a.get('refresh_token', ''), scope='docs:lire docs:chercher'); B.v('refresh : pas d’élévation', r[0] == 400 and r[1].get('error') == 'invalid_scope', 'invalid_scope', r[:2]); a = neuf(); r = ref(a.get('refresh_token', ''), scope='docs:lire'); B.v('refresh : portée réduite', r[0] == 200 and r[1].get('scope') == 'docs:lire' and (intro(r[1].get('access_token', '')) or {}).get('scope') == 'docs:lire', 'docs:lire', r[:2])
+        c = code(); a = ech(c)[1]; r = ech(c); B.v('code rejoué : sa famille est révoquée', grant(r) and inactif(a.get('access_token', '')) and grant(ref(a.get('refresh_token', ''))), 'tout refusé', r[:2])
+        rev = lambda t, c='client-mcp': http_(EM + '/revoke', 'POST', {'token': t, 'client_id': c}); a = neuf(); s, h, t = rev(a.get('access_token', ''), 'autre'); B.v('revoke d’un autre client : 200 {}, sans effet', s == 200 and js(t) == {} and (intro(a.get('access_token', '')) or {}).get('active') is True, 'sans effet', (s, t))
+        rev(a.get('refresh_token', ''), 'autre'); B.v('revoke d’un refresh_token par un autre client : sans effet', (intro(a.get('access_token', '')) or {}).get('active') is True, 'sans effet', ''); s, h, t = rev('zzz'); B.v('revoke d’un inconnu : 200 {}', s == 200 and js(t) == {}, '200 {}', (s, t)); s, h, t = rev('x', 'service'); B.v('revoke, client confidentiel : 401', s == 401, 401, s); rev(a.get('access_token', '')); B.v('revoke d’un jeton d’accès : lui seul', inactif(a.get('access_token', '')) and ref(a.get('refresh_token', ''))[0] == 200, 'refresh encore bon', '')
+        a = neuf(); rev(a.get('refresh_token', '')); B.v('revoke d’un refresh_token : la famille', inactif(a.get('access_token', '')) and grant(ref(a.get('refresh_token', ''))), 'tout refusé', ''); s, j, h = ref('zzz'); B.v('refresh inconnu : invalid_grant', s == 400 and j.get('error') == 'invalid_grant', 'invalid_grant', (s, j)); s, j, h = ref(neuf().get('refresh_token', ''), resource='http://x/'); B.v('refresh, ressource : invalid_target', j.get('error') == 'invalid_target', 'invalid_target', (s, j))
+        if n < 6: return
+        B.etape = 6
+        for _ in range(4): post(nom='bob', mp='faux-faux-faux')
+        s1 = post(nom='bob', mp=MB)[0]; B.v('quatre échecs puis le bon : accepté', s1 == 302, 302, s1)
+        for _ in range(5): post(nom='bob', mp='faux-faux-faux')
+        a, b = post(nom='bob', mp=MB), post(nom='bob', mp='faux-faux-faux'); B.v('cinq échecs : bloqué, même page', a[0] == 401 and a[2] == b[2], '401', a[0]); B.v('… et lui seul', post()[0] == 302, 302, '')
+        tete = f'POST /token HTTP/1.1\r\nHost: 127.0.0.1:{p}\r\nContent-Type: application/x-www-form-urlencoded\r\n'.encode()
+        for nom, l, st in (('absent', b'', 400), ('négatif', b'Content-Length: -1\r\n', 400), ('illisible', b'Content-Length: abc\r\n', 400), ('20 001', b'Content-Length: 20001\r\n', 413), ('10 Go', b'Content-Length: 10000000000\r\n', 413)): r, d = brut(p, tete + l + b'\r\n', 5); B.v(f'Content-Length {nom} : {st} tout de suite, sans attendre le corps', re.match(rf'HTTP/1\.[01] {st}', r) and d < 4, f'{st} en moins de 4 s', (r[:60], f'{d:.0f} s'))
+        s, h, t = http_(EM + '/token', 'POST', b'grant_type=\xff', {'Content-Type': 'application/x-www-form-urlencoded'}); B.v('corps hors UTF-8 : 400', s == 400, 400, (s, t)); s, j, h = tok([('grant_type', 'client_credentials'), ('resource', RS), ('resource', RS)], basic('service', SS)); B.v('paramètre doublé : invalid_request', s == 400 and j.get('error') == 'invalid_request', 'invalid_request', (s, j))
+        for nom, x in (('non ASCII', 'Basic é'), ('base64 faux', 'Basic @@@'), ('sans deux-points', 'Basic ' + base64.b64encode(b'service').decode()), ('secret non ASCII', 'Basic ' + base64.b64encode('service:é'.encode()).decode()), ('octets', 'Basic ' + base64.b64encode(b'service:\xff').decode())): s, j, h = tok(cc, {'Authorization': x}); B.v(f'Basic {nom} : 401 invalid_client', s == 401 and j.get('error') == 'invalid_client', 401, (s, j))
+        s, j, h = ech('é' * 5); B.v('code non ASCII : invalid_grant', s == 400 and j.get('error') == 'invalid_grant', 'invalid_grant', (s, j)); s, j, h = ech(code(), code_verifier='é' * 43); B.v('code_verifier non ASCII : invalid_grant', s == 400 and j.get('error') == 'invalid_grant', 'invalid_grant', (s, j)); s, h, t = get(q_(code_challenge='é' * 43)); B.v('défi non ASCII : jamais 500', s in (200, 302, 400), '200, 302 ou 400', s)
+        def course(f, k=12):
+            R = []; go = threading.Barrier(k)
+            def x(): go.wait(); R.append(f())
+            L = [threading.Thread(target=x) for _ in range(k)]; [t.start() for t in L]; [t.join() for t in L]; return R.count(200)
+        c = code(); k = course(lambda: ech(c)[0]); B.v('douze échanges simultanés du même code : un seul au plus', k <= 1, '1', k); t_ = neuf().get('refresh_token', ''); k = course(lambda: ref(t_)[0]); B.v('douze renouvellements simultanés : un seul au plus', k <= 1, '1', k)
+        for _ in range(3): k = socket.create_connection(('127.0.0.1', p)); k.sendall(tete + b'Content-Length: 20\r\n\r\na'); k.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b'\x01\x00\x00\x00\x00\x00\x00\x00' if not WINDOWS else b'\x01\x00\x00\x00'); k.close()
+        z = neuf(); t = S.stop(); B.v('ni trace Python, ni secret, ni jeton dans les sorties', 'Traceback' not in t and not any(x and x in t for x in (MA, MB, SM, SS, sv, al, z.get('access_token'), z.get('refresh_token'))) and 'code=' not in t, 'rien', t[-400:])
+    finally:
+        if S: S.stop()
+        shutil.rmtree(T, ignore_errors=True)

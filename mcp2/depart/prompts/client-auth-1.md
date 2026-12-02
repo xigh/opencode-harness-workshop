@@ -1,0 +1,7 @@
+Lis client.py. Écris client_auth.py, qui importe ClientMCP et ses exceptions de client.py sans modifier ce fichier. Première étape : le compte de service.
+
+- Réglages, tous par variables d'environnement : MCP_URL (défaut http://127.0.0.1:8930/mcp), MCP_EMETTEUR (absente : une ligne sur stderr qui la nomme, code 1), MCP_CLIENT_ID, MCP_CLIENT_SECRET, MCP_PORTEES (facultatif).
+- Découverte : POST sans jeton du message {"jsonrpc":"2.0","id":0,"method":"ping"} vers MCP_URL. On attend 401 ; autre chose : une ligne d'erreur, code 1. Dans l'en-tête WWW-Authenticate de ce 401, lire chaque valeur par son nom, avec re.search(r'resource_metadata="([^"]*)"', en_tete) et re.search(r'scope="([^"]*)"', en_tete) : l'ordre peut changer, un error="…" peut précéder. resource_metadata est une adresse : GET de cette adresse (les métadonnées du serveur MCP). Puis GET de MCP_EMETTEUR + "/.well-known/oauth-authorization-server" : on y lit token_endpoint. L'émetteur vient toujours de MCP_EMETTEUR, jamais de l'en-tête.
+- Jeton : POST vers ce token_endpoint, formulaire grant_type=client_credentials, resource=MCP_URL, scope = MCP_PORTEES s'il existe, sinon pas de scope ; Authorization: Basic base64(MCP_CLIENT_ID:MCP_CLIENT_SECRET). Le jeton reçu sert de jeton à ClientMCP.
+- python3 client_auth.py outils et python3 client_auth.py appeler NOM ARGUMENTS : mêmes sorties et mêmes codes que client.py.
+- Erreur : une ligne sur stderr, code 1, sans trace Python, sans jeton ni secret. MCP_CLIENT_SECRET absent : pour l'instant, une ligne d'erreur, code 1.
