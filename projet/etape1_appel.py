@@ -11,6 +11,8 @@ import urllib.request
 # Adresse et nom du modèle, lisibles dans l'environnement.
 LLM_URL = os.environ.get("LLM_URL", "http://127.0.0.1:8800/v1")
 MODELE = os.environ.get("LLM_MODELE", "qwen3.8-27b")
+# Clé facultative (passerelle LiteLLM par exemple), envoyée en « Authorization: Bearer », jamais affichée.
+LLM_CLE = os.environ.get("LLM_CLE")
 
 
 def appeler(messages, outils=None):
@@ -33,7 +35,8 @@ def appeler(messages, outils=None):
     demande = urllib.request.Request(
         LLM_URL + "/chat/completions",
         data=corps,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json",
+                 **({"Authorization": f"Bearer {LLM_CLE}"} if LLM_CLE else {})},
         method="POST",
     )
     with urllib.request.urlopen(demande) as reponse:

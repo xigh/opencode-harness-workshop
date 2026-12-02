@@ -64,11 +64,12 @@ def rechercher_documents(question: str):
 outil_recherche = FunctionTool.from_defaults(rechercher_documents)
 
 # Le modèle : un client de chat compatible OpenAI, branché sur notre
-# serveur. La clé est factice : le serveur ne la vérifie pas.
+# serveur. La clé vient de LLM_CLE (passerelle LiteLLM par exemple) ; sans elle, une
+# valeur factice, que le serveur local ne vérifie pas.
 modele = OpenAILike(
     model=MODELE,
     api_base=LLM_URL,
-    api_key="factice",
+    api_key=os.environ.get("LLM_CLE") or "factice",
     temperature=0.2,
     is_chat_model=True,
     is_function_calling_model=True,

@@ -65,13 +65,14 @@ def rechercher_documents(question: str):
 
 
 # Le modèle : un client de chat compatible OpenAI, branché sur notre
-# serveur. La clé est factice : le serveur ne la vérifie pas.
+# serveur. La clé vient de LLM_CLE (passerelle LiteLLM par exemple) ; sans elle, une
+# valeur factice, que le serveur local ne vérifie pas.
 # bind_tools : sans ça, le modèle ne connaît pas l'outil (c'est
 # l'équivalent de la clé "tools" de la requête dans harnais.py).
 modele = ChatOpenAI(
     base_url=LLM_URL,
     model=MODELE,
-    api_key="factice",
+    api_key=os.environ.get("LLM_CLE") or "factice",
     temperature=0.2,
 ).bind_tools([rechercher_documents])
 
